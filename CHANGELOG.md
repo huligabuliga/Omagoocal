@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.2 — 2026-11-28
+
+- **Clicking an empty slot in the day or week view starts the event at the
+  time you clicked.** The scroll offset was counted twice, so with the grid
+  opened at 08:00 a click on 09:00 made a 17:00 event.
+
 ## 1.2.1 — 2026-11-10
 
 Five fixes from one contributor. Thank you.

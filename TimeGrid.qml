@@ -507,7 +507,9 @@ Item {
           if (mouse.x < root.railWidth) return
           var col = Math.floor((mouse.x - root.railWidth) / root.columnWidth)
           if (col < 0 || col >= root.days.length) return
-          var minutes = ((scroller.contentY + mouse.y) / root.gridHeight) * 1440
+          // mouse.y is already in content coordinates: this MouseArea lives
+          // inside the Flickable, so adding contentY would count the scroll twice.
+          var minutes = (mouse.y / root.gridHeight) * 1440
           minutes = Math.floor(minutes / 30) * 30
           var day = root.days[col]
           root.panel.compose(new Date(day.getFullYear(), day.getMonth(), day.getDate(),
