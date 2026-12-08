@@ -678,4 +678,56 @@ try:
 finally:
     gcal.busctl = _saved_busctl
     gcal._accounts_cache = None
+
+# -- a dead IPv6 route costs one connect attempt, not one per address, and the
+#    family that worked is tried first on the next connection
+_attempts = []
+class _FakeSock:
+    def __init__(self, af, kind, proto): self.af = af
+    def settimeout(self, t): pass
+    def close(self): pass
+    def connect(self, sa):
+        _attempts.append(sa[0])
+        if ":" in sa[0]: raise OSError("unreachable")
+_real_gai, _real_sock = gcal.socket.getaddrinfo, gcal.socket.socket
+gcal.socket.getaddrinfo = lambda h, p, *a: (
+    [(gcal.socket.AF_INET6, 1, 6, "", ("2001::%d" % n, p, 0, 0)) for n in range(8)]
+    + [(gcal.socket.AF_INET, 1, 6, "", ("10.0.0.%d" % n, p)) for n in range(8)])
+gcal.socket.socket = _FakeSock
+try:
+    gcal._good_family = None
+    assert gcal._connect(("x", 443)).af == gcal.socket.AF_INET
+    assert _attempts == ["2001::0", "10.0.0.0"], _attempts
+    _attempts.clear()
+    gcal._connect(("x", 443))
+    assert _attempts == ["10.0.0.0"], _attempts
+    assert isinstance(gcal._opener.handlers[0], gcal.urllib.request.BaseHandler)
+    assert any(isinstance(h, gcal._Https) for h in gcal._opener.handlers), "fast-connect handler installed"
+finally:
+    gcal.socket.getaddrinfo, gcal.socket.socket = _real_gai, _real_sock
+    gcal._good_family = None
+
+# -- an unreachable network reads as one sentence, not a urlopen repr
+_real = gcal._opener.open
+def _offline(req, timeout=None):
+    raise gcal.urllib.error.URLError(OSError(-3, "Temporary failure in name resolution"))
+gcal._opener.open = _offline
+try:
+    gcal.request(gcal.API + "/x")
+    raise AssertionError("offline request did not raise")
+except RuntimeError as e:
+    assert str(e) == "Can't reach Google Calendar: Temporary failure in name resolution", e
+finally:
+    gcal._opener.open = _real
+
+# -- temp files orphaned by a deadline kill are swept on the next write; a
+#    fresh one (a writer that may still be running) and other files are kept
+_dfd = gcal._state_fd()
+for _n, _age in ((".old.tmp", 3600), (".new.tmp", 0), ("keep.tmp", 3600)):
+    _fd = os.open(_n, os.O_CREAT | os.O_WRONLY, 0o600, dir_fd=_dfd); os.close(_fd)
+    _t = gcal.time.time() - _age
+    os.utime(_n, (_t, _t), dir_fd=_dfd)
+gcal._write(gcal.CACHE, {"ok": True})
+_left = set(os.listdir(gcal.STATE))
+assert ".old.tmp" not in _left and ".new.tmp" in _left and "keep.tmp" in _left, _left
 print("all checks passed")

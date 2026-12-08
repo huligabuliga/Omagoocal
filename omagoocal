@@ -21,10 +21,12 @@ is checked to be ours and private before every read or write, and every
 network response and page walk has a ceiling.
 """
 
+import http.client
 import json
 import os
 import re
 import signal
+import socket
 import ssl
 import subprocess
 import stat
@@ -207,11 +209,31 @@ def _remove(path):
         pass
 
 
+STALE_TEMP_SECONDS = 600                # far past any run's 120s deadline
+
+
+def _sweep_temps(dfd):
+    """Temp files a run left behind when its deadline os._exit()ed mid-write.
+    No live writer is older than the deadline, so these are only garbage."""
+    cutoff = time.time() - STALE_TEMP_SECONDS
+    try:
+        with os.scandir(dfd) as entries:
+            for entry in entries:
+                if not (entry.name.startswith(".") and entry.name.endswith(".tmp")):
+                    continue
+                st = entry.stat(follow_symlinks=False)
+                if stat.S_ISREG(st.st_mode) and st.st_mtime < cutoff:
+                    os.unlink(entry.name, dir_fd=dfd)
+    except OSError:
+        pass                            # housekeeping; never fail a write over it
+
+
 def _write(path, data):
     """Atomic replace via a random, exclusively created temp file in the
     validated directory. The destination is never a symlink we follow."""
     dfd = _state_fd()
     name = os.path.basename(path)
+    _sweep_temps(dfd)
     # Created relative to the validated descriptor, so a swap of the path
     # between validation and here changes nothing.
     fd, tmp = tempfile.mkstemp(prefix=".", suffix=".tmp",
@@ -393,8 +415,56 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 _tls = ssl.create_default_context()          # system CA store, hostname checked
 _tls.minimum_version = ssl.TLSVersion.TLSv1_2
-_opener = urllib.request.build_opener(_NoRedirect(),
-                                      urllib.request.HTTPSHandler(context=_tls))
+CONNECT_SECONDS = 5                     # per address; reads keep the 30s request timeout
+_good_family = None                     # the address family that last connected
+
+
+def _connect(address, timeout=30, source_address=None, **_):
+    """socket.create_connection, but each address gets CONNECT_SECONDS, and
+    the family that last worked is tried first. A network that advertises
+    IPv6 without routing it otherwise costs a full 30s timeout on every
+    address before IPv4 is tried (Google resolves to eight), and a sync
+    runs past its 120s deadline.
+    ponytail: sequential fallback, not RFC 8305 racing; one short stall per run."""
+    global _good_family
+    host, port = address
+    infos = socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM)
+    # Alternate families (RFC 8305 section 4), so a dead one costs a single
+    # timeout, not one per address; the family that last worked leads.
+    good = [i for i in infos if i[0] == _good_family]
+    v6 = [i for i in infos if i[0] == socket.AF_INET6 and i[0] != _good_family]
+    rest = [i for i in infos if i[0] != socket.AF_INET6 and i[0] != _good_family]
+    infos = good + [i for pair in zip(v6, rest) for i in pair] + v6[len(rest):] + rest[len(v6):]
+    err = None
+    for af, kind, proto, _name, sa in infos:
+        sock = socket.socket(af, kind, proto)
+        try:
+            sock.settimeout(CONNECT_SECONDS)
+            if source_address:
+                sock.bind(source_address)
+            sock.connect(sa)
+        except OSError as e:
+            sock.close()
+            err = e
+            continue
+        _good_family = af
+        sock.settimeout(timeout if isinstance(timeout, (int, float)) else None)
+        return sock
+    raise err or OSError("no address for %s" % host)
+
+
+class _Connection(http.client.HTTPSConnection):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = _connect
+
+
+class _Https(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_Connection, req, context=self._context)
+
+
+_opener = urllib.request.build_opener(_NoRedirect(), _Https(context=_tls))
 USER_AGENT = "omagoocal/1.0 (Omarchy; +https://github.com/huligabuliga/Omagoocal)"
 
 
@@ -433,6 +503,12 @@ def request(url, data=None, headers=None, method=None, budget=None, _retried=Fal
             time.sleep(RETRY_DELAY)
             return request(url, data, headers, method, budget, _retried=True)
         raise RuntimeError("%s %s" % (exc.code, detail))
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+        # Offline, DNS down, or Google unreachable: say so in one line, not
+        # as "<urlopen error [Errno -3] Temporary failure in name resolution>".
+        reason = getattr(exc, "reason", exc)
+        raise RuntimeError("Can't reach Google Calendar: %s"
+                           % (getattr(reason, "strerror", None) or reason or "no connection"))
     return json.loads(bytes(raw)) if raw else {}
 
 

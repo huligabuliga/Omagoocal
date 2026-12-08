@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.3 — 2026-12-08
+
+- **Syncs no longer time out on networks with broken IPv6.** Where a router
+  hands out IPv6 addresses but does not route them, every request waited 30s
+  per IPv6 address before trying IPv4, and a sync was stopped at 120s
+  ("Backend exceeded 120s"). Each address now gets 5s, the two families are
+  tried alternately, and the one that worked is tried first.
+- **Works on Omarchy 4.5 / 4.6+ (Qt 6.12).** Qt 6.12 adds its own `Color`
+  type, which shadowed the shell's; theme colours are now read as
+  `Commons.Color`. The bar widget's default section is `centerEnd`, which
+  is where `center` already placed it.
+- **No connection reads as one sentence**: "Can't reach Google Calendar: …"
+  instead of a raw urlopen error.
+- **Temp files left by a stopped sync are cleaned up** on the next write.
+
 ## 1.2.2 — 2026-11-28
 
 - **Clicking an empty slot in the day or week view starts the event at the
