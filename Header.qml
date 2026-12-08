@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -69,7 +70,7 @@ Item {
         enabled: !panel.onToday
         opacity: enabled ? 1 : 0.45
         foreground: panel.ink
-        accent: Color.accent
+        accent: Commons.Color.accent
         fontFamily: panel.mono
         fontSize: Style.font.caption
         onClicked: panel.goToday()
@@ -89,13 +90,13 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       visible: panel.connected
       foreground: panel.ink
-      // Explicitly transparent: ButtonGroup's own default is Color.background,
+      // Explicitly transparent: ButtonGroup's own default is Commons.Color.background,
       // opaque, and Button animates its fill on hover — from an opaque fill it
       // reaches the 8% hover wash through a midpoint brighter than either end.
       // That midpoint is the flash these three had and TODAY never did;
       // transparent is the path TODAY takes.
       background: "transparent"
-      accent: Color.accent
+      accent: Commons.Color.accent
       fontFamily: panel.mono
       fontSize: Style.font.caption
       value: panel.view
@@ -116,7 +117,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         iconText: "󰑐"
         tooltipText: "Refresh  R "
-        foreground: panel.busy ? Color.accent : panel.dim
+        foreground: panel.busy ? Commons.Color.accent : panel.dim
         hoverColor: panel.ink
         visible: panel.connected
         onClicked: panel.refreshNow()
@@ -138,7 +139,7 @@ Item {
         iconText: "󰐕"
         tooltipText: "New event  N "
         foreground: panel.dim
-        hoverColor: Color.accent
+        hoverColor: Commons.Color.accent
         visible: panel.connected
         onClicked: panel.compose(null, false)
       }
@@ -147,7 +148,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         iconText: "󰒓"
         tooltipText: "Settings  , "
-        foreground: panel.view === "settings" ? Color.accent : panel.dim
+        foreground: panel.view === "settings" ? Commons.Color.accent : panel.dim
         hoverColor: panel.ink
         onClicked: panel.setView(panel.view === "settings"
           ? (panel.cfg.defaultView || "week") : "settings")
@@ -165,7 +166,7 @@ Item {
     visible: panel.error !== ""
     text: "⚠  " + panel.error
     textFormat: Text.PlainText   // API error bodies are remote text too
-    color: Color.urgent
+    color: Commons.Color.urgent
     elide: Text.ElideRight
     font.family: panel.mono
     font.pixelSize: Style.font.caption

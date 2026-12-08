@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -45,7 +46,7 @@ Rectangle {
   readonly property bool hasCall: call !== null
 
   color: overflow
-    ? (hover.containsMouse ? Util.alpha(Color.accent, 0.26) : Util.alpha(panel.ink, 0.13))
+    ? (hover.containsMouse ? Util.alpha(Commons.Color.accent, 0.26) : Util.alpha(panel.ink, 0.13))
     : Util.alpha(tint, Model.chipAlpha(panel.lightSurface, hover.containsMouse))
   radius: Style.cornerRadius > 0 ? Style.space(3) : 0
   // Delegates outlive their model entry by a frame when a view swaps out.
@@ -74,7 +75,7 @@ Rectangle {
     radius: parent.radius
     border.width: 1
     border.color: hover.containsMouse
-      ? Color.accent
+      ? Commons.Color.accent
       : Util.alpha(root.panel.ink, 0.30)
     Behavior on border.color { ColorAnimation { duration: 120 } }
   }
@@ -89,7 +90,7 @@ Rectangle {
     text: root.overflow && root.event
       ? String(root.event.count) + (root.height > Style.space(40) ? "\nmore" : "")
       : ""
-    color: hover.containsMouse ? Color.accent : root.panel.dim
+    color: hover.containsMouse ? Commons.Color.accent : root.panel.dim
     font.family: root.panel.mono
     font.pixelSize: Style.font.bodySmall
     font.bold: true

@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -162,7 +163,7 @@ Item {
               Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: Model.weekdayLabel(head.modelData)
-                color: head.isToday ? Color.accent : root.panel.faint
+                color: head.isToday ? Commons.Color.accent : root.panel.faint
                 font.family: root.panel.mono
                 font.pixelSize: Style.font.caption
                 font.letterSpacing: 1.8
@@ -174,7 +175,7 @@ Item {
               Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: head.modelData.getDate()
-                color: head.isToday ? Color.accent : root.panel.ink
+                color: head.isToday ? Commons.Color.accent : root.panel.ink
                 font.family: root.panel.mono
                 font.pixelSize: Style.font.heading
                 font.bold: head.isToday
@@ -187,7 +188,7 @@ Item {
               width: Style.space(20)
               height: Style.space(2)
               visible: head.isToday
-              color: Color.accent
+              color: Commons.Color.accent
             }
 
             Rectangle {
@@ -286,7 +287,7 @@ Item {
                 visible: root.allDayHidden(dayCell.index) > 0
                 width: parent.width
                 text: "+" + root.allDayHidden(dayCell.index) + " more"
-                color: bandMore.containsMouse ? Color.accent : root.panel.faint
+                color: bandMore.containsMouse ? Commons.Color.accent : root.panel.faint
                 font.family: root.panel.mono
                 font.pixelSize: Style.font.caption
 
@@ -472,7 +473,7 @@ Item {
             x: root.railWidth
             width: parent.width - root.railWidth
             height: 1
-            color: Color.accent
+            color: Commons.Color.accent
           }
 
           Rectangle {
@@ -481,13 +482,13 @@ Item {
             width: nowText.implicitWidth + Style.space(10)
             height: nowText.implicitHeight + Style.space(4)
             radius: Style.cornerRadius > 0 ? height / 2 : 0
-            color: Color.accent
+            color: Commons.Color.accent
 
             Text {
               id: nowText
               anchors.centerIn: parent
               text: Model.clockLabel(root.panel.now, root.panel.hours12)
-              color: Model.readableOn(String(Color.accent))
+              color: Model.readableOn(String(Commons.Color.accent))
               font.family: root.panel.mono
               font.pixelSize: Style.font.caption
               font.bold: true

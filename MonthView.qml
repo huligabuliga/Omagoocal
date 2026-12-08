@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -213,7 +214,7 @@ Item {
                 x: Style.space(6)
                 y: Style.space(4)
                 text: cell.modelData.getDate()
-                color: cell.isToday ? Color.accent
+                color: cell.isToday ? Commons.Color.accent
                      : (cell.inMonth ? root.panel.ink : Util.alpha(root.panel.ink, 0.28))
                 font.family: root.panel.mono
                 font.pixelSize: Style.font.subtitle
@@ -226,7 +227,7 @@ Item {
                 width: numeral.implicitWidth
                 height: Style.space(2)
                 visible: cell.isToday
-                color: Color.accent
+                color: Commons.Color.accent
               }
 
               // The month's first day earns its name, so a cell at the edge
@@ -251,7 +252,7 @@ Item {
                 iconText: "󰐕"
                 fontSize: Style.font.caption
                 foreground: root.panel.faint
-                hoverColor: Color.accent
+                hoverColor: Commons.Color.accent
                 tooltipText: "New event"
                 onHovered: function(isHovered) { cell.addHovered = isHovered }
                 onClicked: root.panel.compose(

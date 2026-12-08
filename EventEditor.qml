@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -147,7 +148,7 @@ Item {
   //      clicks so a stray press inside never dismisses a half-typed event.
   Rectangle {
     anchors.fill: parent
-    color: Util.alpha(Color.popups.background, 0.82)
+    color: Util.alpha(Commons.Color.popups.background, 0.82)
 
     MouseArea {
       anchors.fill: parent
@@ -160,7 +161,7 @@ Item {
     anchors.centerIn: parent
     width: Math.min(parent.width - Style.space(80), Style.space(460))
     height: Math.min(parent.height - Style.space(40), form.implicitHeight + Style.space(44))
-    color: Color.popups.background
+    color: Commons.Color.popups.background
     radius: Style.cornerRadius
     border.width: 1
     border.color: Util.alpha(root.panel.ink, 0.22)
@@ -185,7 +186,7 @@ Item {
         for (var i = 0; i < Model.EVENT_COLORS.length; i++)
           if (Model.EVENT_COLORS[i].id === root.colorId && Model.EVENT_COLORS[i].hex)
             return Model.EVENT_COLORS[i].hex
-        return root.draft ? root.draft.color : Color.accent
+        return root.draft ? root.draft.color : Commons.Color.accent
       }
       Behavior on color { ColorAnimation { duration: 180 } }
     }
@@ -328,7 +329,7 @@ Item {
               required property var modelData
               text: modelData.label
               foreground: root.panel.dim
-              accent: Color.accent
+              accent: Commons.Color.accent
               fontFamily: root.panel.mono
               fontSize: Style.font.caption
               bordered: true
@@ -371,8 +372,8 @@ Item {
                 readonly property bool picked: root.response === modelData.value
                 text: modelData.label
                 selected: picked
-                foreground: picked ? Color.accent : root.panel.dim
-                accent: Color.accent
+                foreground: picked ? Commons.Color.accent : root.panel.dim
+                accent: Commons.Color.accent
                 fontFamily: root.panel.mono
                 fontSize: Style.font.caption
                 bordered: true
@@ -420,7 +421,7 @@ Item {
               text: !root.meeting ? ""
                   : root.meeting.kind === "phone" ? "󰏲"
                   : root.meeting.kind === "video" ? "󰕧" : "󰌷"
-              color: Color.accent
+              color: Commons.Color.accent
               font.family: root.panel.mono
               font.pixelSize: Style.font.icon
             }
@@ -468,8 +469,8 @@ Item {
               anchors.verticalCenter: parent.verticalCenter
               text: joinable ? "JOIN" : (copied ? "COPIED" : "COPY")
               tooltipText: root.meeting ? root.meeting.uri : ""
-              foreground: joinable ? Color.accent : root.panel.dim
-              accent: Color.accent
+              foreground: joinable ? Commons.Color.accent : root.panel.dim
+              accent: Commons.Color.accent
               fontFamily: root.panel.mono
               fontSize: Style.font.caption
               bordered: true
@@ -628,7 +629,7 @@ Item {
               text: root.notesExpanded
                 ? "COLLAPSE 󰅃"
                 : (lines > 1 ? lines + " LINES 󰅀" : "EXPAND 󰅀")
-              color: notesToggle.containsMouse ? Color.accent : root.panel.faint
+              color: notesToggle.containsMouse ? Commons.Color.accent : root.panel.faint
               font.family: root.panel.mono
               font.pixelSize: Style.font.caption
               font.letterSpacing: 1.0
@@ -654,9 +655,9 @@ Item {
             width: parent.width
             height: Style.space(30)
             radius: Style.cornerRadius
-            color: Style.controlFill(false, notesPreview.containsMouse, root.panel.ink, Color.accent)
+            color: Style.controlFill(false, notesPreview.containsMouse, root.panel.ink, Commons.Color.accent)
             borderSpec: Border.controlSpec(notesPreview.containsMouse ? "hover-cursor" : "normal",
-                                           root.panel.ink, Color.accent)
+                                           root.panel.ink, Commons.Color.accent)
 
             Text {
               anchors.fill: parent
@@ -688,10 +689,10 @@ Item {
             height: Style.space(150)
             radius: Style.cornerRadius
             color: Style.controlFill(notesArea.activeFocus, notesArea.hovered,
-                                     root.panel.ink, Color.accent)
+                                     root.panel.ink, Commons.Color.accent)
             borderSpec: Border.controlSpec(notesArea.activeFocus ? "focus"
                                              : (notesArea.hovered ? "hover-cursor" : "normal"),
-                                           root.panel.ink, Color.accent)
+                                           root.panel.ink, Commons.Color.accent)
 
             Flickable {
               anchors.fill: parent
@@ -709,7 +710,7 @@ Item {
                 textFormat: TextEdit.PlainText
                 color: root.panel.ink
                 placeholderTextColor: Qt.darker(root.panel.ink, 1.6)
-                selectionColor: Style.selectionFillFor(root.panel.ink, Color.accent)
+                selectionColor: Style.selectionFillFor(root.panel.ink, Commons.Color.accent)
                 selectedTextColor: root.panel.ink
                 font.family: Style.font.family
                 font.pixelSize: Style.font.body
@@ -730,7 +731,7 @@ Item {
           width: parent.width
           visible: root.problem !== "" && titleField.text !== ""
           text: root.problem
-          color: Color.urgent
+          color: Commons.Color.urgent
           wrapMode: Text.Wrap
           font.family: root.panel.mono
           font.pixelSize: Style.font.caption
@@ -746,8 +747,8 @@ Item {
             anchors.left: parent.left
             visible: !root.isNew
             text: "DELETE"
-            foreground: Color.urgent
-            accent: Color.urgent
+            foreground: Commons.Color.urgent
+            accent: Commons.Color.urgent
             fontFamily: root.panel.mono
             fontSize: Style.font.caption
             bordered: true
@@ -771,8 +772,8 @@ Item {
               text: root.isNew ? "CREATE" : "SAVE"
               enabled: root.problem === ""
               opacity: enabled ? 1 : 0.4
-              foreground: Color.accent
-              accent: Color.accent
+              foreground: Commons.Color.accent
+              accent: Commons.Color.accent
               fontFamily: root.panel.mono
               fontSize: Style.font.caption
               bordered: true

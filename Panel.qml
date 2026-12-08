@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -118,11 +119,11 @@ Panel {
   //
   // Everything downstream reads these four, so a theme change moves the
   // whole panel at once and no child ever names a literal colour.
-  readonly property color ink: bar ? bar.foreground : Color.popups.text
+  readonly property color ink: bar ? bar.foreground : Commons.Color.popups.text
   readonly property string mono: bar ? bar.fontFamily : Style.font.family
   // Omarchy ships light themes as well as dark ones, and several choices
   // below only hold for one or the other.
-  readonly property bool lightSurface: Model.isLightSurface(String(Color.popups.background))
+  readonly property bool lightSurface: Model.isLightSurface(String(Commons.Color.popups.background))
 
   readonly property color hair: Util.alpha(ink, lightSurface ? 0.16 : 0.12)
   // Secondary and tertiary text. Kept well above the 3:1 floor a dark ground

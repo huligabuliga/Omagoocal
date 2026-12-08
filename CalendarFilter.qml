@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -45,14 +46,14 @@ Item {
         bordered: true
         // Not `selected`: the kit paints a selected button's text in its own
         // state colour, which would erase the calendar colour below.
-        accent: modelData.color || Color.accent
+        accent: modelData.color || Commons.Color.accent
         // A chip wears its calendar's colour, made legible against the panel
         // (a yellow calendar on a light theme would otherwise vanish). Hidden
         // calendars recede rather than vanish: the chip is how you get them
         // back, so it has to stay where the eye last saw it.
         foreground: on
           ? Model.legible(String(modelData.color || root.panel.ink),
-                          String(Color.popups.background), String(root.panel.ink))
+                          String(Commons.Color.popups.background), String(root.panel.ink))
           : root.panel.faint
         opacity: on ? 1.0 : 0.65
         fontFamily: root.panel.mono

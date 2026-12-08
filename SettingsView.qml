@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -58,7 +59,7 @@ Flickable {
         iconText: "󰐕"
         text: "ADD ANOTHER GOOGLE ACCOUNT"
         foreground: root.panel.dim
-        accent: Color.accent
+        accent: Commons.Color.accent
         fontFamily: root.panel.mono
         fontSize: Style.font.caption
         horizontalPadding: 0
@@ -98,7 +99,7 @@ Flickable {
             anchors.rightMargin: -Style.space(4)
             anchors.bottomMargin: -Style.space(2)
             text: hero.needsPackages ? "󰏔" : "󰊭"
-            color: Color.accent
+            color: Commons.Color.accent
             font.family: root.panel.mono
             font.pixelSize: Style.font.title
             font.bold: true
@@ -159,9 +160,9 @@ Flickable {
           text: root.panel.installing ? "INSTALLING…"
               : (hero.needsPackages ? "INSTALL DEPENDENCIES" : "SIGN IN WITH GOOGLE")
           bordered: true
-          background: Util.alpha(Color.accent, 0.14)
+          background: Util.alpha(Commons.Color.accent, 0.14)
           foreground: root.panel.ink
-          accent: Color.accent
+          accent: Commons.Color.accent
           fontFamily: root.panel.mono
           fontSize: Style.font.bodySmall
           horizontalPadding: Style.space(22)
@@ -173,7 +174,7 @@ Flickable {
           width: parent.width
           visible: root.panel.installError !== ""
           text: root.panel.installError
-          color: Color.urgent
+          color: Commons.Color.urgent
           horizontalAlignment: Text.AlignHCenter
           wrapMode: Text.WordWrap
           font.family: root.panel.mono
@@ -223,7 +224,7 @@ Flickable {
             Text {
               anchors.verticalCenter: parent.verticalCenter
               text: "󰊭"
-              color: Color.accent
+              color: Commons.Color.accent
               font.family: root.panel.mono
               font.pixelSize: Style.font.body
             }
@@ -255,7 +256,7 @@ Flickable {
             text: "MANAGE…"
             tooltipText: "Opens GNOME Online Accounts, where this account is stored"
             foreground: root.panel.dim
-            accent: Color.accent
+            accent: Commons.Color.accent
             fontFamily: root.panel.mono
             fontSize: Style.font.caption
             onClicked: root.panel.login()
@@ -407,9 +408,9 @@ Flickable {
                 // kit's `selected` fill: that one is 18% of the *foreground*,
                 // which at the size of a three-letter chip is a difference you
                 // have to go looking for.
-                background: calRow.inBar ? Util.alpha(Color.accent, 0.22) : "transparent"
+                background: calRow.inBar ? Util.alpha(Commons.Color.accent, 0.22) : "transparent"
                 foreground: calRow.inBar ? root.panel.ink : root.panel.faint
-                accent: Color.accent
+                accent: Commons.Color.accent
                 fontFamily: root.panel.mono
                 fontSize: Style.font.caption
                 horizontalPadding: Style.space(8)
@@ -426,7 +427,7 @@ Flickable {
                 checked: calRow.on
                 hasCursor: rowMouse.containsMouse
                 foreground: root.panel.ink
-                accent: Color.accent
+                accent: Commons.Color.accent
                 onToggled: root.panel.toggleCalendar(calRow.modelData)
               }
             }

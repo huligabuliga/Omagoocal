@@ -2,6 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -29,8 +30,8 @@ BarWidget {
 
   // The bar's own ground and ink, so the imminent label's colour can be made
   // legible against them rather than trusted as-is.
-  readonly property color barGround: bar ? bar.background : Color.background
-  readonly property color barInk: bar ? bar.barForeground : Color.foreground
+  readonly property color barGround: bar ? bar.background : Commons.Color.background
+  readonly property color barInk: bar ? bar.barForeground : Commons.Color.foreground
 
   // Inside this window the pill wears the event's colour. Two minutes of
   // amber is noise; the last stretch before a meeting is the part that needs

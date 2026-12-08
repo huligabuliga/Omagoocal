@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -11,14 +12,14 @@ Rectangle {
   property var panel: null
   property bool showLabel: false
 
-  color: Util.alpha(Color.accent, Model.chipAlpha(panel.lightSurface, false))
+  color: Util.alpha(Commons.Color.accent, Model.chipAlpha(panel.lightSurface, false))
   radius: Style.cornerRadius > 0 ? Style.space(3) : 0
   clip: true
 
   Rectangle {
     width: Style.space(root.panel.lightSurface ? 3 : 2)
     height: parent.height
-    color: Color.accent
+    color: Commons.Color.accent
   }
 
   Text {
