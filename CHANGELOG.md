@@ -12,6 +12,10 @@
   a comma-separated string. Contacts are read only, kept in memory only,
   and fetched again when an account is added or removed; see
   [SECURITY.md](SECURITY.md).
+- **Pasting into notes can no longer stall the shell.** The clipboard is
+  read in a child process with a 2s deadline and the 8192-character notes
+  cap; the right-click menu is gone and middle-click paste takes the same
+  path.
 - **A failed save keeps what you typed.** The card comes back with your
   changes instead of the event as it was before.
 

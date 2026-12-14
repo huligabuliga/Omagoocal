@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import Quickshell
+import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
@@ -78,6 +79,55 @@ Item {
     if (suggestions.length) { addGuest(suggestions[Math.min(pick, suggestions.length - 1)]); return true }
     if (Model.isEmail(pendingGuest)) { addGuest({ email: pendingGuest }); return true }
     return false
+  }
+
+  // ---- Paste into the notes, bounded. The native control reads the
+  //      clipboard on the shell's own thread, however slow or large the
+  //      offer; this reads it in a child process, gives up after 2s, and
+  //      keeps at most what the backend would save anyway.
+  readonly property int pasteLimit: 8192          // MAX_DESCRIPTION in omagoocal
+  property var pasteLines: []
+  property int pasteUnits: 0
+  property bool pasteFull: false
+  property bool pasteDropped: false
+
+  function pasteNotes(primary) {
+    if (pasteProc.running) return
+    pasteLines = []; pasteUnits = 0; pasteFull = false; pasteDropped = false
+    pasteProc.command = ["/usr/bin/wl-paste", "--no-newline", "--type", "text"]
+      .concat(primary ? ["--primary"] : [])
+    pasteProc.running = true
+  }
+
+  Process {
+    id: pasteProc
+    stdout: SplitParser {
+      onRead: function(data) {
+        if (root.pasteFull || root.pasteDropped) return
+        var room = root.pasteLimit - root.pasteUnits
+        if (data.length + 1 > room) {               // keep what fits, stop reading
+          root.pasteLines.push(data.slice(0, Math.max(0, room)))
+          root.pasteFull = true
+          pasteProc.signal(9)
+          return
+        }
+        root.pasteUnits += data.length + 1
+        root.pasteLines.push(data)
+      }
+    }
+    onExited: function(code) {
+      // Not text, an empty clipboard, or out of time: nothing is pasted.
+      if (root.pasteDropped || (code !== 0 && !root.pasteFull)) return
+      var text = root.pasteLines.join("\n")
+      if (notesArea.selectedText !== "") notesArea.remove(notesArea.selectionStart, notesArea.selectionEnd)
+      notesArea.insert(notesArea.cursorPosition, text)
+    }
+  }
+
+  Timer {
+    interval: 2000
+    running: pasteProc.running
+    onTriggered: { root.pasteDropped = true; pasteProc.signal(9) }
   }
 
   function expandNotes() {
@@ -888,6 +938,19 @@ Item {
                 bottomPadding: Style.spacing.inputPaddingY
                 background: null
                 Keys.onEscapePressed: root.panel.editing = null
+                // Every way in from the clipboard goes through pasteNotes.
+                ContextMenu.menu: null
+                Keys.onPressed: function(event) {
+                  if (event.matches(StandardKey.Paste)
+                      || (event.key === Qt.Key_Insert && (event.modifiers & Qt.ShiftModifier))) {
+                    root.pasteNotes(false); event.accepted = true
+                  }
+                }
+                MouseArea {
+                  anchors.fill: parent
+                  acceptedButtons: Qt.MiddleButton
+                  onClicked: root.pasteNotes(true)
+                }
               }
 
               ScrollBar.vertical: ScrollBar { }
