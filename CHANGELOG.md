@@ -13,8 +13,9 @@
   and fetched again when an account is added or removed; see
   [SECURITY.md](SECURITY.md).
 - **Pasting into notes can no longer stall the shell.** The clipboard is
-  read in a child process with a 2s deadline and the 8192-character notes
-  cap; the right-click menu is gone and middle-click paste takes the same
+  read in a child process that stops after 2s and passes on at most 32 KiB
+  (the 8192-character notes cap) before anything reaches the shell;
+  the right-click menu is gone and middle-click paste takes the same
   path.
 - **A failed save keeps what you typed.** The card comes back with your
   changes instead of the event as it was before.

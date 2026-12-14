@@ -83,51 +83,42 @@ Item {
 
   // ---- Paste into the notes, bounded. The native control reads the
   //      clipboard on the shell's own thread, however slow or large the
-  //      offer; this reads it in a child process, gives up after 2s, and
-  //      keeps at most what the backend would save anyway.
+  //      offer. Here a child process reads it instead, and the bounds are
+  //      enforced there, before a byte reaches the shell: wl-paste gets 2s
+  //      (timeout), and head passes on at most 4 bytes for each of the
+  //      8192 characters the backend would save. A fixed script with
+  //      absolute paths; the one variable part, --primary, is an argument.
   readonly property int pasteLimit: 8192          // MAX_DESCRIPTION in omagoocal
+  readonly property string pasteScript:
+    '/usr/bin/timeout 2 /usr/bin/wl-paste --no-newline --type text "$@" | /usr/bin/head -c 32768; '
+    + '[ "${PIPESTATUS[0]}" != 124 ]'             // out of time: fail, paste nothing
   property var pasteLines: []
-  property int pasteUnits: 0
-  property bool pasteFull: false
-  property bool pasteDropped: false
 
   function pasteNotes(primary) {
     if (pasteProc.running) return
-    pasteLines = []; pasteUnits = 0; pasteFull = false; pasteDropped = false
-    pasteProc.command = ["/usr/bin/wl-paste", "--no-newline", "--type", "text"]
-      .concat(primary ? ["--primary"] : [])
+    pasteLines = []
+    pasteProc.command = ["/usr/bin/bash", "-c", pasteScript, "paste"].concat(primary ? ["--primary"] : [])
     pasteProc.running = true
   }
 
   Process {
     id: pasteProc
-    stdout: SplitParser {
-      onRead: function(data) {
-        if (root.pasteFull || root.pasteDropped) return
-        var room = root.pasteLimit - root.pasteUnits
-        if (data.length + 1 > room) {               // keep what fits, stop reading
-          root.pasteLines.push(data.slice(0, Math.max(0, room)))
-          root.pasteFull = true
-          pasteProc.signal(9)
-          return
-        }
-        root.pasteUnits += data.length + 1
-        root.pasteLines.push(data)
-      }
-    }
+    stdout: SplitParser { onRead: function(data) { root.pasteLines.push(data) } }
     onExited: function(code) {
-      // Not text, an empty clipboard, or out of time: nothing is pasted.
-      if (root.pasteDropped || (code !== 0 && !root.pasteFull)) return
-      var text = root.pasteLines.join("\n")
+      // Not text (empty), or out of time: nothing is pasted.
+      var text = root.pasteLines.join("\n").slice(0, root.pasteLimit).replace(/\uFFFD+$/, "")
+      root.pasteLines = []
+      if (code !== 0 || text === "") return
       if (notesArea.selectedText !== "") notesArea.remove(notesArea.selectionStart, notesArea.selectionEnd)
       notesArea.insert(notesArea.cursorPosition, text)
     }
   }
 
+  // Backstop only: the script ends itself within about 2s.
   Timer {
-    interval: 2000
+    interval: 4000
     running: pasteProc.running
-    onTriggered: { root.pasteDropped = true; pasteProc.signal(9) }
+    onTriggered: pasteProc.signal(9)
   }
 
   function expandNotes() {
