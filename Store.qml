@@ -395,6 +395,9 @@ Item {
   Deadline { target: snapshotProc; seconds: 30 }
   Deadline { target: mutateProc; seconds: 90 }
   Deadline { target: configProc; seconds: 30 }
+  // Past the backend's own 120s alarm, which ends it quietly: this wall's
+  // error banner is for a hang, not for a slow network on a background fetch.
+  Deadline { target: contactsProc; seconds: 130 }
   Deadline { target: loginProc; seconds: 30 }
   Deadline { target: depsProc; seconds: 30 }
 
@@ -453,6 +456,40 @@ Item {
       catch (e) { store.error = "Backend returned junk: " + text.substring(0, 120) }
       store.checkNotifications()
       if (store.syncQueued) { store.syncQueued = false; Qt.callLater(store.sync) }
+    }
+  }
+
+  // ---- Guest suggestions: saved contacts plus everyone you have shared an
+  //      event with. Fetched once per shell run, the first time a card asks;
+  //      never written to disk. A failure only means no suggestions.
+  property var contacts: []
+  property bool contactsAsked: false
+
+  // A new or removed account changes who can be suggested: forget the list,
+  // and the next card fetches it again.
+  readonly property string accountKey: accounts.join("\n")
+  onAccountKeyChanged: { contacts = []; contactsAsked = false }
+
+  function loadContacts() {
+    if (contactsAsked || !connected) return
+    contactsAsked = true
+    contactsProc.running = true
+  }
+
+  BackendProcess {
+    id: contactsProc
+    command: store.backendCmd.concat(["contacts"])
+    stdout: BackendOutput { id: contactsOut; proc: contactsProc }
+    onStarted: contactsOut.reset()
+    onFailedToStart: store.contactsAsked = false
+    onExited: function(code) {
+      var text = contactsOut.take()
+      if (killed) { killed = false; store.contactsAsked = false; return }
+      try {
+        var list = JSON.parse(text || "{}").contacts
+        if (Array.isArray(list)) store.contacts = list
+        else store.contactsAsked = false        // an error: ask again next card
+      } catch (e) { store.contactsAsked = false }
     }
   }
 

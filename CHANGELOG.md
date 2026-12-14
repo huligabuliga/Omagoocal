@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.0 — 2026-12-14
+
+- **Invite guests and add a Google Meet link when creating an event.** The
+  new-event card has an **Add guests** box and an **ADD GOOGLE MEET**
+  button. Google makes the link and emails the invitations on **CREATE**.
+- **Guest suggestions like Google Calendar's**: type a name or an address
+  and pick from your contacts and the people you have met with, shown with
+  a name (read from the address when Google has none), the typed part
+  marked, and a colour per person. Each guest is a row you can remove, not
+  a comma-separated string. Contacts are read only, kept in memory only,
+  and fetched again when an account is added or removed; see
+  [SECURITY.md](SECURITY.md).
+- **A failed save keeps what you typed.** The card comes back with your
+  changes instead of the event as it was before.
+
 ## 1.2.3 — 2026-12-08
 
 - **Syncs no longer time out on networks with broken IPv6.** Where a router

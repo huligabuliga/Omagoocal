@@ -579,6 +579,118 @@ allday = gcal._body({"title": "T", "allDay": True,
                      "start": "2026-01-01", "end": "2026-01-02", "colorId": 5})
 assert allday["start"] == {"date": "2026-01-01"} and allday["colorId"] == "5"
 
+# -- new-event extras: Meet needs conferenceDataVersion, guests get mailed
+extra, q = gcal._invite({"meet": True, "guests": ["A@x.com", "a@x.com", "b@y.org"]})
+assert extra["conferenceData"]["createRequest"]["conferenceSolutionKey"] == {"type": "hangoutsMeet"}
+assert q == {"conferenceDataVersion": 1, "sendUpdates": "all"}, q
+assert extra["attendees"] == [{"email": "a@x.com"}, {"email": "b@y.org"}], "lower-cased, deduped"
+assert gcal._invite({}) == ({}, {}), "nothing asked, nothing added"
+assert gcal._invite({"meet": "yes", "guests": []}) == ({}, {}), "only a real true makes a call"
+for bad in (["not-an-email"], ["a@b.com, c@d.com"], "a@b.com", ["x@y.com"] * 101):
+    try:
+        gcal._invite({"guests": bad})
+        raise AssertionError("bad guests accepted: %r" % (bad,))
+    except RuntimeError:
+        pass
+
+# -- contacts: vCards out of a CardDAV multiget, folded lines and all
+reply = ("<d:multistatus><d:response><card:address-data>BEGIN:VCARD\r\nFN:Ana\\, K&amp;R\r\n"
+         "item1.EMAIL;TYPE=INTERNET:Ana@X.com\r\nEMAIL:lo\r\n ng@y.org\r\nEMAIL:bogus\r\nEND:VCARD"
+         "</card:address-data></d:response><d:response><card:address-data>BEGIN:VCARD\r\n"
+         "FN:Phone Only\r\nTEL:123\r\nEND:VCARD</card:address-data></d:response></d:multistatus>")
+assert gcal._vcards(reply) == [("Ana, K&R", "ana@x.com"), ("Ana, K&R", "long@y.org")], gcal._vcards(reply)
+try:
+    gcal.request("https://www.googleapis.com/carddav-evil/x")
+    raise AssertionError("host allowlist must still refuse other paths")
+except RuntimeError as exc:
+    assert "Refusing" in str(exc)
+
+
+# -- save(): Meet and guests ride on a create only, with the query switches
+_sent = []
+gcal.api = lambda account, path, params=None, payload=None, method=None, budget=None: \
+    _sent.append((method, path, params, payload)) or {"id": "new"}
+_base = {"account": "a@b.com", "calendarId": "primary", "title": "T",
+         "start": "2026-01-01T09:00:00-06:00", "end": "2026-01-01T10:00:00-06:00"}
+gcal.save(dict(_base, meet=True, guests=["X@y.com"]))
+_m, _p, _q, _body = _sent[-1]
+assert _m == "POST" and _q == {"conferenceDataVersion": 1, "sendUpdates": "all"}, _sent[-1]
+assert _body["attendees"] == [{"email": "x@y.com"}] and "conferenceData" in _body and _body["summary"] == "T"
+gcal.save(dict(_base))
+assert _sent[-1][2] is None and "attendees" not in _sent[-1][3], "plain create adds nothing"
+gcal.save(dict(_base, id="e1", meet=True, guests=["x@y.com"]))
+assert _sent[-1][0] == "PATCH" and "attendees" not in _sent[-1][3] and "conferenceData" not in _sent[-1][3], \
+    "an edit never touches the guest list or the call"
+_a = gcal.save.__globals__["_invite"]({"meet": True})[0]["conferenceData"]["createRequest"]["requestId"]
+_b = gcal.save.__globals__["_invite"]({"meet": True})[0]["conferenceData"]["createRequest"]["requestId"]
+assert _a != _b, "each create asks for its own call"
+try:
+    gcal.save(dict(_base, guests=["ok@x.com", "bad"]))
+    raise AssertionError("bad guest reached Google")
+except RuntimeError:
+    pass
+_n = len(_sent)
+assert _n and _sent[-1][3].get("summary") == "T"
+gcal.api = unstubbed_api
+
+# -- past guests: paged by hand, kept partial at the ceiling, self/rooms skipped
+_pages = []
+def _guest_pages(account, path, params=None, payload=None, method=None, budget=None):
+    _pages.append(params.get("pageToken"))
+    return {"items": [{"attendees": [{"email": "Me@x.com", "self": True},
+                                     {"email": "room@resource.calendar.google.com", "resource": True},
+                                     {"email": "Pal@x.com", "displayName": "Pal"},
+                                     {"email": "junk"}, "junk"]}] * 3000,
+            "nextPageToken": "more"}
+gcal.api = _guest_pages
+_g = gcal._past_guests("a@b.com")
+assert _pages == [None, "more"], "stops once the ceiling is reached, does not raise"
+assert set(_g) == {("Pal", "pal@x.com")} and len(_g) == gcal.MAX_ITEMS, len(_g)
+gcal.api = lambda *a, **k: {"items": "not a list"}
+assert gcal._past_guests("a@b.com") == []
+gcal.api = unstubbed_api
+
+# -- contacts(): merged, ranked, best effort, capped
+_orig = (gcal._saved_contacts, gcal._past_guests)
+gcal._accounts_cache = None
+gcal._saved_contacts = lambda acc: [("Ana K", "ana@x.com"), ("bob@x.com", "bob@x.com"), ("Zed", "zed@x.com")]
+gcal._past_guests = lambda acc: [("", "bob@x.com"), ("Ana Kar", "ana@x.com"), ("", "bob@x.com")]
+_c = gcal.contacts()
+assert [p["email"] for p in _c] == ["bob@x.com", "ana@x.com", "zed@x.com"], _c
+assert _c[0]["name"] == "" and _c[1]["name"] == "Ana K", "an address is no name; the first real name stays"
+def _boom(acc): raise RuntimeError("403 People API disabled")
+gcal._saved_contacts = _boom
+assert [p["email"] for p in gcal.contacts()] == ["bob@x.com", "ana@x.com"], "a failing source is skipped"
+gcal._past_guests = lambda acc: [("", "p%d@x.com" % i) for i in range(gcal.MAX_CONTACTS + 50)] + [("", "p0@x.com")]
+_c = gcal.contacts()
+assert len(_c) == gcal.MAX_CONTACTS and _c[0]["email"] == "p0@x.com", "capped, and repeats still count"
+gcal._saved_contacts, gcal._past_guests = _orig
+
+# -- saved contacts over CardDAV: listing, batched multiget, token on every call
+_dav = []
+def _fake_request(url, data=None, headers=None, method=None, budget=None, _retried=False, raw_body=False):
+    assert raw_body and url == gcal.CARDDAV + "/a@b.com/lists/default/", url
+    assert headers["Authorization"] == "Bearer ya29.token"
+    _dav.append((method, data.decode().count("<D:href>")))
+    if method == "PROPFIND":
+        return "<d:href>/carddav/v1/principals/a@b.com/lists/default/</d:href>" + \
+               "".join("<d:href>/c/%d&amp;x</d:href>" % i for i in range(450))
+    return "<card:address-data>BEGIN:VCARD\nFN:N\nEMAIL:n@x.com\nEND:VCARD</card:address-data>"
+_real_request = gcal.request
+gcal.request = _fake_request
+_s = gcal._saved_contacts("a@b.com")
+gcal.request = _real_request
+assert _dav == [("PROPFIND", 0), ("REPORT", 200), ("REPORT", 200), ("REPORT", 50)], _dav
+assert _s == [("N", "n@x.com")] * 3
+
+# -- the CardDAV host is allowed, a look-alike prefix is not
+for _bad in ("https://www.googleapis.com/carddav/v1/principalsX/a", "https://evil.example/carddav/v1/principals/a"):
+    try:
+        gcal.request(_bad)
+        raise AssertionError("allowed: " + _bad)
+    except RuntimeError as e:
+        assert "Refusing" in str(e)
+
 # -- GOA account discovery: only Google accounts, only with calendar enabled
 gcal._accounts_cache = None
 found = gcal.goa_accounts()
@@ -590,6 +702,20 @@ try:
     raise AssertionError("unknown account must raise")
 except RuntimeError as exc:
     assert "Not connected" in str(exc)
+
+# -- GOA's Contacts switch off: the address book is not read for that account
+acct1 = MANAGED["data"][0]["/org/gnome/OnlineAccounts/Accounts/account_1"]["org.gnome.OnlineAccounts.Account"]
+acct1["ContactsDisabled"] = {"data": True}
+gcal._accounts_cache = None
+gcal._no_contacts.clear()
+real_request = gcal.request
+gcal.request = lambda *a, **k: (_ for _ in ()).throw(AssertionError("CardDAV read with Contacts off"))
+assert list(gcal.goa_accounts()) == ["a@b.com"]           # still a calendar account
+assert gcal._saved_contacts("a@b.com") == []
+gcal.request = real_request
+del acct1["ContactsDisabled"]
+gcal._accounts_cache = None
+gcal._no_contacts.clear()
 
 # -- events(): disabled calendars are skipped, event colour beats calendar
 #    colour, cancelled events drop out, all-day is detected from `date`.

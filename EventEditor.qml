@@ -39,6 +39,47 @@ Item {
   // invitation boilerplate is a card you scroll past to reach Save.
   property bool notesExpanded: false
 
+  // A new event can bring its own call and its own guests. Both go out with
+  // CREATE; Google makes the Meet link and mails the invitations.
+  property bool meet: draft ? draft.meet === true : false
+
+  // Guests are people, not a string: each one picked from the suggestions
+  // or typed and confirmed with Enter, then listed with a way to take them
+  // off again — the way Google's own card does it.
+  // A failed CREATE hands back addresses; their names are looked up again.
+  property var guests: draft && draft.guests ? draft.guests.map(function(e) {
+    for (var i = 0; i < panel.contacts.length; i++)
+      if (panel.contacts[i].email === e) return panel.contacts[i]
+    return { name: "", email: e }
+  }) : []
+  readonly property var suggestions: isNew
+    ? Model.matchContacts(panel.contacts, guestInput.text,
+                          // You organise it; you are not your own guest.
+                          guests.map(function(g) { return g.email }).concat([calendarKey.split("\t")[0]]), 5)
+    : []
+  property int pick: 0
+  readonly property string pendingGuest: guestInput.text.trim().toLowerCase()
+
+  function addGuest(person) {
+    var email = String(person.email).toLowerCase()
+    for (var i = 0; i < guests.length; i++)
+      if (guests[i].email === email) { guestInput.text = ""; return }
+    guests = guests.concat([{ name: person.name || "", email: email }])
+    guestInput.text = ""
+  }
+
+  function removeGuest(email) {
+    guests = guests.filter(function(g) { return g.email !== email })
+  }
+
+  // Enter, Tab, comma: take the highlighted suggestion, or what was typed
+  // when it is a whole address. False when there was nothing to take.
+  function takeGuest() {
+    if (suggestions.length) { addGuest(suggestions[Math.min(pick, suggestions.length - 1)]); return true }
+    if (Model.isEmail(pendingGuest)) { addGuest({ email: pendingGuest }); return true }
+    return false
+  }
+
   function expandNotes() {
     notesExpanded = true
     notesArea.forceActiveFocus()
@@ -71,10 +112,14 @@ Item {
   function fields() {
     return JSON.stringify([titleField.text, startDayField.text, startTimeField.text,
                            endDayField.text, endTimeField.text, locationField.text,
-                           notesArea.text, allDay, colorId, calendarKey])
+                           notesArea.text, allDay, colorId, calendarKey, meet,
+                           JSON.stringify(guests), guestInput.text])
   }
   property string pristine: ""
-  Component.onCompleted: pristine = fields()
+  Component.onCompleted: {
+    pristine = fields()
+    if (isNew && panel.store) panel.store.loadContacts()
+  }
 
   readonly property var parsedStart: {
     var day = Model.parseDayInput(startDayField.text)
@@ -99,8 +144,15 @@ Item {
     if (!allDay && !Model.parseTimeInput(endTimeField.text)) return "End time must look like 9:30, 930 or 9pm."
     if (parsedEnd < parsedStart) return "The event ends before it starts."
     if (!calendarKey) return "Pick a calendar."
-    return ""
+    return guestProblem
   }
+
+  // Half a name in the box is a guest not yet chosen; creating now would
+  // quietly leave them off the invitation.
+  readonly property string guestProblem: pendingGuest !== "" && !Model.isEmail(pendingGuest)
+    ? (suggestions.length ? "Pick a guest from the list, or clear the box."
+                          : "\"" + guestInput.text.trim() + "\" is not an email address.")
+    : ""
 
   function commit() {
     if (problem !== "") return
@@ -121,6 +173,13 @@ Item {
     if (locationField.text.trim() !== String(draft.location || "")) out.location = locationField.text.trim()
     if (notesArea.text !== String(draft.description || "")) out.description = notesArea.text
     if (colorId !== String(draft.colorId || "")) out.colorId = colorId
+    if (isNew) {
+      out.meet = meet
+      // A whole address still in the box is meant, not forgotten.
+      var list = guests.map(function(g) { return g.email })
+      if (Model.isEmail(pendingGuest) && list.indexOf(pendingGuest) === -1) list.push(pendingGuest)
+      out.guests = list
+    }
     panel.saveEvent(out)
   }
 
@@ -192,6 +251,7 @@ Item {
     }
 
     Flickable {
+      id: flick
       anchors.fill: parent
       anchors.margins: Style.space(22)
       contentHeight: form.implicitHeight
@@ -336,6 +396,114 @@ Item {
               onClicked: root.setDuration(modelData.m)
             }
           }
+        }
+
+        // ---- Guests and a call, for a new event. Guests first, as Google
+        //      orders them; the call is one small button, not a whole row.
+        Column {
+          width: parent.width
+          visible: root.isNew
+          spacing: Style.space(2)
+
+          TextField {
+            id: guestInput
+            width: parent.width
+            placeholderText: "Add guests"
+            foreground: root.panel.ink
+            onTextChanged: root.pick = 0
+            Keys.onEscapePressed: root.panel.editing = null
+            Keys.onPressed: function(event) {
+              var k = event.key
+              if (k === Qt.Key_Down && root.suggestions.length) {
+                root.pick = Math.min(root.pick + 1, root.suggestions.length - 1); event.accepted = true
+              } else if (k === Qt.Key_Up && root.suggestions.length) {
+                root.pick = Math.max(root.pick - 1, 0); event.accepted = true
+              } else if ((k === Qt.Key_Return || k === Qt.Key_Enter) && !(event.modifiers & Qt.ControlModifier)) {
+                if (text !== "") { root.takeGuest(); event.accepted = true }
+              } else if (k === Qt.Key_Tab || k === Qt.Key_Comma || k === Qt.Key_Semicolon) {
+                if (text !== "") event.accepted = root.takeGuest() || k !== Qt.Key_Tab
+              } else if (k === Qt.Key_Backspace && text === "" && root.guests.length) {
+                root.guests = root.guests.slice(0, -1); event.accepted = true
+              }
+            }
+          }
+
+          // Said where you are typing, not at the foot of the card. Quiet
+          // while you are still in the box; red once you have left it.
+          Text {
+            width: parent.width
+            visible: root.guestProblem !== "" && root.suggestions.length === 0
+            text: root.guestProblem
+            color: guestInput.activeFocus ? root.panel.dim : Commons.Color.urgent
+            wrapMode: Text.Wrap
+            font.family: root.panel.mono
+            font.pixelSize: Style.font.caption
+          }
+
+          // Who is invited so far.
+          Repeater {
+            model: root.guests
+
+            Item {
+              id: guestRow
+              required property var modelData
+              readonly property string shownName: Model.guestName(modelData)
+              width: parent.width
+              height: Style.space(34)
+
+              Avatar { id: rowAvatar; person: guestRow.modelData; anchors.verticalCenter: parent.verticalCenter }
+
+              Text {
+                anchors.left: rowAvatar.right
+                anchors.leftMargin: Style.space(9)
+                anchors.right: removeGlyph.left
+                anchors.rightMargin: Style.space(8)
+                anchors.verticalCenter: parent.verticalCenter
+                text: guestRow.shownName
+                  ? guestRow.shownName + "  ·  " + guestRow.modelData.email
+                  : guestRow.modelData.email
+                textFormat: Text.PlainText
+                color: root.panel.ink
+                font.family: root.panel.mono
+                font.pixelSize: Style.font.bodySmall
+                elide: Text.ElideRight
+              }
+
+              Text {
+                id: removeGlyph
+                anchors.right: parent.right
+                anchors.rightMargin: Style.space(4)
+                anchors.verticalCenter: parent.verticalCenter
+                text: "󰅖"
+                color: remove.containsMouse ? Commons.Color.urgent : root.panel.faint
+                font.family: root.panel.mono
+                font.pixelSize: Style.font.body
+
+                MouseArea {
+                  id: remove
+                  anchors.fill: parent
+                  anchors.margins: -Style.space(5)
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: root.removeGuest(guestRow.modelData.email)
+                }
+              }
+            }
+          }
+        }
+
+        Button {
+          visible: root.isNew
+          iconText: "󰕧"
+          text: root.meet ? "GOOGLE MEET  󰅖" : "ADD GOOGLE MEET"
+          selected: root.meet
+          bordered: true
+          foreground: root.meet ? Commons.Color.accent : root.panel.dim
+          accent: Commons.Color.accent
+          fontFamily: root.panel.mono
+          fontSize: Style.font.caption
+          tooltipText: root.meet ? "The link is made when you create the event" : ""
+          onClicked: root.meet = !root.meet
         }
 
         // ---- Your answer, when somebody else invited you.
@@ -729,7 +897,8 @@ Item {
 
         Text {
           width: parent.width
-          visible: root.problem !== "" && titleField.text !== ""
+          // A guest problem is already shown under the guest box.
+          visible: root.problem !== "" && titleField.text !== "" && root.problem !== root.guestProblem
           text: root.problem
           color: Commons.Color.urgent
           wrapMode: Text.Wrap
@@ -784,6 +953,108 @@ Item {
 
         Item { width: 1; height: Style.space(2) }
       }
+    }
+  }
+
+  // ---- Guest suggestions float over the card, under the guest box, so the
+  //      form does not jump as you type. Outside the Flickable: its clip
+  //      would cut the list off at the card's edge.
+  Rectangle {
+    id: suggestBox
+    visible: root.suggestions.length > 0 && guestInput.activeFocus
+    z: 10
+    x: card.x + Style.space(22) - Style.space(4)
+    width: card.width - 2 * Style.space(22) + 2 * Style.space(4)
+    // mapToItem is not a binding; naming what moves the box keeps it in step.
+    y: {
+      flick.contentY; form.implicitHeight; card.y; card.height
+      return guestInput.mapToItem(root, 0, guestInput.height).y + Style.space(4)
+    }
+    height: suggestList.implicitHeight + 2 * Style.space(4)
+    color: Commons.Color.popups.background
+    radius: Style.cornerRadius > 0 ? Style.space(6) : 0
+    border.width: 1
+    border.color: Util.alpha(root.panel.ink, 0.22)
+
+    Column {
+      id: suggestList
+      x: Style.space(4)
+      y: Style.space(4)
+      width: parent.width - 2 * Style.space(4)
+      spacing: Style.space(2)
+
+      Repeater {
+        model: root.suggestions
+
+        Rectangle {
+          id: suggestion
+          required property var modelData
+          required property int index
+          readonly property string shownName: Model.guestName(modelData)
+          width: parent.width
+          height: Style.space(40)
+          radius: Style.cornerRadius > 0 ? Style.space(3) : 0
+          color: index === root.pick || hit.containsMouse
+            ? Util.alpha(Commons.Color.accent, 0.16) : "transparent"
+          border.width: index === root.pick ? 1 : 0
+          border.color: Commons.Color.accent
+
+          Avatar { id: sugAvatar; person: suggestion.modelData; x: Style.space(8); anchors.verticalCenter: parent.verticalCenter }
+
+          Column {
+            anchors.left: sugAvatar.right
+            anchors.leftMargin: Style.space(9)
+            anchors.right: parent.right
+            anchors.rightMargin: Style.space(8)
+            anchors.verticalCenter: parent.verticalCenter
+            // What you typed is bold, the way Google marks why a row is there.
+            Text {
+              width: parent.width
+              text: Model.markMatch(suggestion.shownName || suggestion.modelData.email, guestInput.text, String(root.panel.ink))
+              textFormat: Text.StyledText
+              color: Util.alpha(root.panel.ink, 0.72)
+              font.family: root.panel.mono
+              font.pixelSize: Style.font.bodySmall
+              elide: Text.ElideRight
+            }
+            Text {
+              width: parent.width
+              visible: suggestion.shownName !== ""
+              text: Model.markMatch(suggestion.modelData.email, guestInput.text, String(root.panel.ink))
+              textFormat: Text.StyledText
+              color: root.panel.dim
+              font.family: root.panel.mono
+              font.pixelSize: Style.font.caption
+              elide: Text.ElideRight
+            }
+          }
+
+          MouseArea {
+            id: hit
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: { root.addGuest(suggestion.modelData); guestInput.forceActiveFocus() }
+          }
+        }
+      }
+    }
+  }
+
+  // One colour per person, steady across cards, soft enough for any theme.
+  component Avatar: Rectangle {
+    property var person
+    width: Style.space(24)
+    height: width
+    radius: width / 2
+    color: Qt.hsla(Model.avatarHue(person ? person.email : ""), 0.55, 0.55, 0.45)
+    Text {
+      anchors.centerIn: parent
+      text: String((parent.person && (Model.guestName(parent.person) || parent.person.email)) || "?").charAt(0).toUpperCase()
+      color: root.panel.ink
+      font.family: root.panel.mono
+      font.pixelSize: Style.font.caption
+      font.bold: true
     }
   }
 

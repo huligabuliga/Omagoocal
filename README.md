@@ -46,7 +46,8 @@ need. Symlink it onto your `PATH` if you want it as a CLI too.
 ### Dependencies
 
 Everything comes from the Arch repositories; nothing is fetched at runtime
-except your calendar data from Google.
+except your calendar data, and for guest suggestions your contacts, from
+Google.
 
 | Package | Why |
 |---|---|
@@ -179,6 +180,32 @@ closes it. Only your own row of the guest list is sent — marked to the API
 as partial, so every other guest is left exactly as they were — and the
 organiser is notified the way Google Calendar would notify them. On a
 recurring event it answers that occurrence, like every other edit here.
+
+### Guests and a Meet link
+
+A new event has an **Add guests** box and an **ADD GOOGLE MEET** button.
+Type a name or an address and pick from the suggestions with the mouse or
+`↓` `↑` and `Enter` (`Tab`, `,` and `;` work too); a whole address you type
+is taken as it is. Each guest becomes a row with a 󰅖 to remove them, and
+`Backspace` in the empty box removes the last one. On **CREATE**, Google
+makes the Meet link and emails every guest an invitation, exactly as
+Google Calendar does. Guests and Meet are for new events; to change them on
+an existing one, open it in Google Calendar (middle click).
+
+Suggestions come from two places, read only while an editor is open for a
+new event:
+
+- **Your saved Google contacts**, names and email addresses only, read over
+  the CardDAV access GNOME Online Accounts already grants when **Contacts**
+  is switched on for the account. With it off, this source is skipped.
+- **People you have shared an event with**: the guest lists of your own
+  primary calendar from a year back to three months ahead. People you have
+  met with are ranked first.
+
+The list is kept in memory for the shell session and never written to
+disk. It is fetched again when an account is added or removed. Nothing
+about your contacts is sent anywhere but back to Google, and only the
+addresses you invite are.
 
 ### Notes
 

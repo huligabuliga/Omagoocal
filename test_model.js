@@ -440,4 +440,32 @@ ok(M.shortCalendarName('Supercalifragilisticexpialidocious').length <= 18, 'a lo
 ok(M.shortCalendarName('Supercalifragilisticexpialidocious').indexOf('…') !== -1, 'and elided')
 eq(M.shortCalendarName(''), 'Calendar', 'an empty name still yields a chip')
 
+// -- guest suggestions
+var people = [{ name: 'Jonah Reyes', email: 'jonahreyes@example.com' },
+              { name: 'Jonathan Ariel Vega', email: 'jonathan.vega@example.org' },
+              { name: '', email: 'ana.lucia@example.org' },
+              { name: 'Mauricio Jonsson', email: 'mau@x.com' }]
+eq(M.matchContacts(people, 'jon', [], 5).length, 3, 'first name, and a later word of the name')
+eq(M.matchContacts(people, 'ARIEL', [], 5)[0].email, 'jonathan.vega@example.org', 'middle word, any case')
+eq(M.matchContacts(people, 'ana', [], 5)[0].email, 'ana.lucia@example.org', 'address prefix')
+eq(M.matchContacts(people, 'nas', [], 5).length, 0, 'not the middle of a word')
+eq(M.matchContacts(people, 'jon', ['jonahreyes@example.com'], 5).length, 2, 'already invited is skipped')
+eq(M.matchContacts(people, 'jon', [], 1).length, 1, 'limit holds')
+eq(M.matchContacts(people, '  ', [], 5).length, 0, 'blank suggests nothing')
+ok(M.isEmail('a@b.co') && !M.isEmail('a@b') && !M.isEmail('a@b.com, c@d.com'), 'one address only')
+eq(M.matchContacts(people, 'lucia', [], 5)[0].email, 'ana.lucia@example.org', 'a name read from the address matches too')
+eq(M.guestName({ name: '', email: 'jonathan.vega@x.mx' }), 'Jonathan Vega', 'name from a dotted address')
+eq(M.guestName({ name: '', email: 'MARIA_DEL-RIO@x.mx' }), 'Maria Del Rio', 'any separator, any case')
+eq(M.guestName({ name: '', email: 'info@x.mx' }), '', 'one word is not a name')
+eq(M.guestName({ name: '', email: 'jsmith.42@x.mx' }), '', 'digits are not a name')
+eq(M.guestName({ name: 'Ana K', email: 'ana.lucia@x.mx' }), 'Ana K', 'a real name wins')
+eq(M.markMatch('Jonah Reyes', 'jon'), '<b>Jon</b>ah Reyes', 'bold prefix')
+eq(M.markMatch('Mauricio Jonsson', 'jon'), 'Mauricio <b>Jon</b>sson', 'bold later word')
+eq(M.markMatch('A <b> & co', 'zz'), 'A &lt;b&gt; &amp; co', 'no match: escaped, plain')
+eq(M.markMatch('<x> <y>', '<y'), '&lt;x&gt; <b>&lt;y</b>&gt;', 'escaped around the bold')
+eq(M.markMatch('Jonah', 'jon', '#ffffff'), '<b><font color="#ffffff">Jon</font></b>ah', 'coloured match')
+eq(M.avatarHue('A@b.co'), M.avatarHue('a@b.co'), 'same person, same colour')
+ok(M.avatarHue('a@b.co') !== M.avatarHue('c@d.co'), 'different people, different colours')
+ok(M.avatarHue('x') >= 0 && M.avatarHue('x') < 1, 'a hue in range')
+
 console.log('all checks passed')

@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "io.github.huligabuliga.omagoocal",
   "name": "Omagoocal",
-  "version": "1.2.3",
+  "version": "1.3.0",
   "author": "Jonas Clausen",
   "license": "MIT",
-  "description": "Google Calendar in the bar: day, week and month views, multiple accounts, event editing, and notifications before events start.",
+  "description": "Google Calendar in the bar: day, week and month views, multiple accounts, event editing with guests and Google Meet, and notifications before events start.",
   "kinds": [
     "service",
     "bar-widget"

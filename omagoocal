@@ -34,12 +34,16 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import urllib.error
 import urllib.parse
 import urllib.request
 
 API = "https://www.googleapis.com/calendar/v3"
+# Google contacts, over the CardDAV scope GOA already grants. The People API
+# is not enabled on GOA's OAuth project, so this is the only way in.
+CARDDAV = "https://www.googleapis.com/carddav/v1/principals"
 GOA = "org.gnome.OnlineAccounts"
 GOA_ROOT = "/org/gnome/OnlineAccounts"
 
@@ -340,6 +344,9 @@ def goa_accounts():
         email = _CONTROL.sub("", _text(email, MAX_SHORT))
         if email:
             found[email] = path
+            # GOA's Contacts switch, off: no guest suggestions from the address book.
+            if account.get("ContactsDisabled", {}).get("data") is True:
+                _no_contacts.add(email)
     _accounts_cache = found
     return found
 
@@ -468,12 +475,13 @@ _opener = urllib.request.build_opener(_NoRedirect(), _Https(context=_tls))
 USER_AGENT = "omagoocal/1.0 (Omarchy; +https://github.com/huligabuliga/Omagoocal)"
 
 
-def request(url, data=None, headers=None, method=None, budget=None, _retried=False):
-    if not url.startswith(API + "/"):
+def request(url, data=None, headers=None, method=None, budget=None, _retried=False, raw_body=False):
+    if not (url.startswith(API + "/") or url.startswith(CARDDAV + "/")):
         raise RuntimeError("Refusing request outside the Calendar API: " + url.split("?")[0])
     if budget:
         budget.check()
-    body = json.dumps(data).encode() if data is not None else None
+    # CardDAV speaks XML: its body goes as given and comes back as text.
+    body = data if raw_body else (json.dumps(data).encode() if data is not None else None)
     hdrs = dict(headers or {})
     hdrs["User-Agent"] = USER_AGENT
     req = urllib.request.Request(url, data=body, method=method, headers=hdrs)
@@ -501,7 +509,7 @@ def request(url, data=None, headers=None, method=None, budget=None, _retried=Fal
         if (not _retried and exc.code in RETRY_STATUSES
                 and (method in (None, "GET") or exc.code == 429)):
             time.sleep(RETRY_DELAY)
-            return request(url, data, headers, method, budget, _retried=True)
+            return request(url, data, headers, method, budget, _retried=True, raw_body=raw_body)
         raise RuntimeError("%s %s" % (exc.code, detail))
     except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
         # Offline, DNS down, or Google unreachable: say so in one line, not
@@ -509,6 +517,8 @@ def request(url, data=None, headers=None, method=None, budget=None, _retried=Fal
         reason = getattr(exc, "reason", exc)
         raise RuntimeError("Can't reach Google Calendar: %s"
                            % (getattr(reason, "strerror", None) or reason or "no connection"))
+    if raw_body:
+        return bytes(raw).decode("utf-8", "replace")
     return json.loads(bytes(raw)) if raw else {}
 
 
@@ -873,13 +883,54 @@ def _body(args):
     return payload
 
 
+# A guest is an address and nothing else; Google rejects the rest anyway, but
+# with a message about the whole event rather than the one bad address.
+_EMAIL = re.compile(r"[^@\s,;<>\"]+@[^@\s,;<>\"]+\.[^@\s,;<>\"]+")
+MAX_GUESTS = 100
+
+
+def _invite(args):
+    """What a new event adds beyond its fields: a Meet call and a guest list.
+
+    Returns (extra payload, extra query). `conferenceDataVersion=1` is the
+    switch without which Google silently ignores the create request, and
+    `sendUpdates=all` is what makes the guests hear about it — the same mail
+    Google Calendar sends."""
+    payload, params = {}, {}
+    if args.get("meet") is True:
+        payload["conferenceData"] = {"createRequest": {
+            "requestId": uuid.uuid4().hex,
+            "conferenceSolutionKey": {"type": "hangoutsMeet"}}}
+        params["conferenceDataVersion"] = 1
+    guests = args.get("guests")
+    if guests is not None:
+        if not isinstance(guests, list) or len(guests) > MAX_GUESTS:
+            raise RuntimeError("Guests must be a list of at most %d addresses" % MAX_GUESTS)
+        seen = []
+        for guest in guests:
+            email = _text(guest, MAX_SHORT).strip().lower()
+            if not _EMAIL.fullmatch(email):
+                raise RuntimeError("Not an email address: " + email[:80])
+            if email not in seen:
+                seen.append(email)
+        if seen:
+            payload["attendees"] = [{"email": e} for e in seen]
+            params["sendUpdates"] = "all"
+    return payload, params
+
+
 def save(args):
     _require(args, "account", "calendarId")
     path = "/calendars/%s/events" % urllib.parse.quote(args["calendarId"], safe="")
     if args.get("id"):
         return api(args["account"], path + "/" + urllib.parse.quote(args["id"], safe=""),
                    payload=_body(args), method="PATCH")
-    return api(args["account"], path, payload=_body(args), method="POST")
+    # ponytail: Meet and guests on create only; editing an existing guest list
+    # needs the full attendee list synced first.
+    extra, params = _invite(args)
+    payload = _body(args)
+    payload.update(extra)
+    return api(args["account"], path, params=params or None, payload=payload, method="POST")
 
 
 def respond(args):
@@ -910,6 +961,114 @@ def delete(args):
                                      urllib.parse.quote(args["id"], safe="")),
         method="DELETE")
     return {"ok": True}
+
+
+# ----------------------------------------------------------------- contacts
+
+MAX_CONTACTS = 5000
+MULTIGET_BATCH = 200
+_HREF = re.compile(r"<(?:\w+:)?href>([^<]+)</(?:\w+:)?href>")
+_CARD = re.compile(r"<(?:\w+:)?address-data[^>]*>(.*?)</(?:\w+:)?address-data>", re.S)
+_XML_ESC = (("&lt;", "<"), ("&gt;", ">"), ("&quot;", '"'), ("&apos;", "'"), ("&#13;", "\r"), ("&amp;", "&"))
+
+
+def _vcards(text):
+    """Name and addresses out of each vCard in a multiget reply. Folded lines
+    (RFC 6350 3.2) are unfolded first; anything without an address is
+    useless for inviting and is dropped."""
+    out = []
+    for card in _CARD.findall(text):
+        for a, b in _XML_ESC:
+            card = card.replace(a, b)
+        card = re.sub(r"\r?\n[ \t]", "", card)
+        name, emails = "", []
+        for line in card.splitlines():
+            key, _, value = line.partition(":")
+            key = key.split(";")[0].split(".")[-1].upper()
+            if key == "FN":
+                name = value.replace("\\,", ",").replace("\\;", ";").strip()
+            elif key == "EMAIL" and _EMAIL.fullmatch(value.strip().lower()):
+                emails.append(value.strip().lower())
+        out += [(name, e) for e in emails]
+    return out
+
+
+_no_contacts = set()
+
+
+def _saved_contacts(account):
+    if account in _no_contacts:
+        return []
+    def dav(method, body, depth):
+        return request(CARDDAV + "/%s/lists/default/" % urllib.parse.quote(account, safe="@"),
+                       data=body.encode(), method=method, raw_body=True,
+                       headers={"Authorization": "Bearer " + access_token(account),
+                                "Depth": depth, "Content-Type": "application/xml; charset=utf-8"})
+    listing = dav("PROPFIND", '<?xml version="1.0" encoding="utf-8"?>'
+                  '<D:propfind xmlns:D="DAV:"><D:prop><D:getetag/></D:prop></D:propfind>', "1")
+    hrefs = [h for h in _HREF.findall(listing) if not h.endswith("/")][:MAX_CONTACTS]
+    out = []
+    for i in range(0, len(hrefs), MULTIGET_BATCH):
+        refs = "".join("<D:href>%s</D:href>" % h.replace("&", "&amp;").replace("<", "&lt;")
+                       for h in hrefs[i:i + MULTIGET_BATCH])
+        out += _vcards(dav("REPORT", '<?xml version="1.0" encoding="utf-8"?>'
+                           '<C:addressbook-multiget xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav">'
+                           '<D:prop><C:address-data/></D:prop>' + refs + '</C:addressbook-multiget>', "1"))
+    return out
+
+
+def _past_guests(account):
+    """Everyone you have shared an event with this past year: the closest
+    thing to Google's own "people you've met" that GOA's scopes reach."""
+    now = time.time()
+    params = {
+        "timeMin": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 365 * 86400)),
+        "timeMax": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now + 90 * 86400)),
+        "maxResults": 2500,
+        "fields": "nextPageToken,items(attendees(email,displayName,self,resource))"}
+    # Paged here rather than through api_items: past its ceiling that raises,
+    # and a busy calendar would then suggest nobody instead of most people.
+    items = []
+    for _ in range(MAX_PAGES):
+        page = api(account, "/calendars/primary/events", params)
+        got = page.get("items")
+        items.extend(got[:MAX_ITEMS - len(items)] if isinstance(got, list) else [])
+        token = page.get("nextPageToken")
+        if not token or len(items) >= MAX_ITEMS:
+            break
+        params["pageToken"] = token
+    out = []
+    for ev in items:
+        guests = ev.get("attendees") if isinstance(ev, dict) else None
+        for g in guests if isinstance(guests, list) else []:
+            if not isinstance(g, dict) or g.get("self") or g.get("resource"):
+                continue
+            email = _text(g.get("email"), MAX_SHORT).strip().lower()
+            if _EMAIL.fullmatch(email):
+                out.append((_text(g.get("displayName"), MAX_SHORT).strip(), email))
+    return out
+
+
+def contacts():
+    """Every address worth suggesting as a guest, most-met first.
+
+    Best effort: a source that fails is skipped, because a missing
+    suggestion costs nothing and an error here would block nothing."""
+    people = {}
+    for account in sorted(goa_accounts()):
+        for source, weight in ((_saved_contacts, 1), (_past_guests, 2)):
+            try:
+                found = source(account)
+            except RuntimeError:
+                continue
+            for name, email in found:
+                if email not in people and len(people) >= MAX_CONTACTS:
+                    continue                     # full: only people already in are counted
+                p = people.setdefault(email, {"name": "", "email": email, "score": 0})
+                if "@" not in name:              # a "name" that is an address is no name
+                    p["name"] = p["name"] or _CONTROL.sub("", name)
+                p["score"] += weight
+    return sorted(people.values(), key=lambda p: (-p["score"], p["name"].lower() or p["email"]))
 
 
 # ----------------------------------------------------------------- dispatch
@@ -987,6 +1146,8 @@ def main(argv):
         if not cfg.get("snapshot", True):
             _remove(LAST_SYNC)
         return {"ok": True}
+    if cmd == "contacts":
+        return {"contacts": contacts()}
     if cmd in ("save", "delete", "respond"):
         args = _payload(argv)
         if not isinstance(args, dict):

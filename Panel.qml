@@ -44,6 +44,7 @@ Panel {
   readonly property var events: store ? store.events : []
   readonly property var calendars: store ? store.calendars : []
   readonly property var accounts: store ? store.accounts : []
+  readonly property var contacts: store ? store.contacts : []
   readonly property var cfg: store ? store.cfg : ({})
   readonly property bool busy: store ? store.busy : false
   readonly property string error: store ? store.error : ""
@@ -249,8 +250,15 @@ Panel {
     if ("location" in ev) payload.location = ev.location
     if ("description" in ev) payload.description = ev.description
     if ("colorId" in ev) payload.colorId = ev.colorId
+    if (ev.meet === true) payload.meet = true
+    if (ev.guests && ev.guests.length) payload.guests = ev.guests
 
-    var draft = editing
+    // What the card held, so a failed save reopens it as it was typed — not
+    // as it was before. The card keeps all-day ends inclusive; drafts don't.
+    var draft = {}
+    for (var k in editing) draft[k] = editing[k]
+    for (var f in ev) draft[f] = ev[f]
+    if (ev.allDay) draft.endAt = Model.addDays(ev.endAt, 1)
     editing = null
     store.mutate("save", payload,
            function() { root.invalidate() },

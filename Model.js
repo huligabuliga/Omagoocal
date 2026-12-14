@@ -731,3 +731,65 @@ var EVENT_COLORS = [
   { id: "10", name: "Basil", hex: "#0b8043" },
   { id: "11", name: "Tomato", hex: "#d50000" }
 ]
+
+// ---- Guest suggestions, the way Google offers them: a word of the name or
+// the start of the address, most-met first (the backend already ranked
+// them), never someone already on the list.
+function matchContacts(contacts, query, exclude, limit) {
+  var q = String(query || "").trim().toLowerCase()
+  if (q === "") return []
+  var taken = {}
+  for (var i = 0; i < (exclude || []).length; i++) taken[String(exclude[i]).toLowerCase()] = true
+  var out = []
+  for (var j = 0; j < (contacts || []).length && out.length < (limit || 5); j++) {
+    var c = contacts[j]
+    if (!c || taken[c.email]) continue
+    if (matchAt(c.email, q) !== -1 || matchAt(guestName(c), q) !== -1) out.push(c)
+  }
+  return out
+}
+
+function isEmail(text) {
+  return /^[^@\s,;<>"]+@[^@\s,;<>"]+\.[^@\s,;<>"]+$/.test(String(text || ""))
+}
+
+// Where a suggestion matches what was typed: the start of the text or of a
+// later word. -1 when it does not.
+function matchAt(text, query) {
+  var t = String(text || "").toLowerCase(), q = String(query || "").trim().toLowerCase()
+  if (q === "") return -1
+  if (t.indexOf(q) === 0) return 0
+  var i = t.indexOf(" " + q)
+  return i === -1 ? -1 : i + 1
+}
+
+// The name to show for a guest. Most addresses come without one, so
+// "maria.lopez@x" reads as "Maria Lopez"; a single word like
+// "info@" or "jsmith42@" stays nameless rather than guessed.
+function guestName(person) {
+  if (!person) return ""
+  if (person.name) return String(person.name)
+  var local = String(person.email || "").split("@")[0]
+  var words = local.split(/[._+-]+/).filter(function(w) { return /^[a-z]+$/i.test(w) })
+  if (words.length < 2) return ""
+  return words.map(function(w) { return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() }).join(" ")
+}
+
+// Rich text with the matched part in bold (and in `color`, when given: a
+// monospace bold alone barely shows), the rest escaped.
+function markMatch(text, query, color) {
+  var t = String(text || ""), at = matchAt(t, query)
+  function esc(x) { return x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") }
+  if (at === -1) return esc(t)
+  var n = String(query).trim().length
+  var hit = esc(t.slice(at, at + n))
+  if (color) hit = "<font color=\"" + color + "\">" + hit + "</font>"
+  return esc(t.slice(0, at)) + "<b>" + hit + "</b>" + esc(t.slice(at + n))
+}
+
+// A steady hue per address, so each person keeps their own avatar colour.
+function avatarHue(email) {
+  var h = 0, s = String(email || "").toLowerCase()
+  for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360
+  return h / 360
+}
